@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- CHANGE 1: Browser Tab Title -->
+    <title>SoloDo Task Manager</title> 
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Lucide Icons for aesthetic icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script type="module">
+        // --- LOCAL STORAGE KEY ---
+        const STORAGE_KEY = 'frontend_todo_tasks';
+
+        // --- UTILITY FUNCTIONS ---
+
+        // Utility to convert raw date string (from datetime-local) to a human-readable string
+        const formatDueDate = (dateString) => {
+            if (!dateString) return 'No date set';
+            try {
+                // Use a standard format for display
+                return new Date(dateString).toLocaleString('en-US', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true
+                });
+            } catch (e) {
+                return 'Invalid date';
+            }
+        };
+
+        // --- LOCAL STORAGE HANDLING ---
+
+        const getTasks = () => {
+            const json = localStorage.getItem(STORAGE_KEY);
+            return json ? JSON.parse(json) : [];
+        };
+
+        const saveTasks = (tasks) => {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+        };
+
+        const updateLocalStorageAndRender = (tasks) => {
+            // Sort tasks by creation time (newest first) before rendering
+            tasks.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+            saveTasks(tasks);
+            renderTodos(tasks);
+        };
+
+        // Function to load tasks from local storage on startup
+        const loadTasks = () => {
+            const tasks = getTasks();
+            updateLocalStorageAndRender(tasks);
+            document.getElementById('loading-message').classList.add('hidden');
+            document.getElementById('main-app').classList.remove('hidden');
+        };
+
+        // --- CRUD OPERATIONS ---
+
+        // Handles adding a new task or saving an edited task
+        window.saveTask = (e) => {
+            e.preventDefault();
+            const taskId = document.getElementById('task-id').value;
+            const taskText = document.getElementById('task-text').value.trim();
+            const dueDate = document.getElementById('due-date').value;
+            const priority = document.getElementById('priority').value;
+
+            if (!taskText) return;
+
+            let tasks = getTasks();
+            const saveButton = document.getElementById('save-task-button');
+            
+            try {
+                if (taskId) {
+                    // Update existing task
+                    tasks = tasks.map(task => {
+                        if (task.id === taskId) {
+                            return {
+                                ...task,
+                                text: taskText,
+                                dueDate: dueDate,
+                                priority: priority,
+                                updatedAt: new Date().toISOString(),
+                            };
+                        }
+                        return task;
+                    });
+                    showNotification('Task updated successfully.', 'info');
+                } else {
+                    // Add new task
+                    const newTask = {
+                        id: Date.now().toString(), // Use timestamp as a unique ID
+                        text: taskText,
+                        dueDate: dueDate,
+                        priority: priority,
+                        completed: false,
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString(),
+                    };
+                    tasks.unshift(newTask); // Add to the beginning
+                    showNotification('New task added!', 'info');
+                }
+                
+                updateLocalStorageAndRender(tasks);
+                closeModal();
+
+            } catch (error) {
+                console.error("Error saving task: ", error);
+                showNotification(`Failed to save task: ${error.message}`, 'error');
+            }
+        };
+
+        window.deleteTask = (taskId) => {
+            let tasks = getTasks();
+            tasks = tasks.filter(task => task.id !== taskId);
+            updateLocalStorageAndRender(tasks);
+            showNotification('Task deleted successfully.', 'error');
+        };
+
+        window.toggleCompleted = (taskId, currentStatus) => {
+            let tasks = getTasks();
+            tasks = tasks.map(task => {
+                if (task.id === taskId) {
+                    return {
+                        ...task,
+                        completed: !currentStatus,
+                        updatedAt: new Date().toISOString(),
+                    };
+                }
+                return task;
+            });
+            updateLocalStorageAndRender(tasks);
+        };
+
+        // --- UI HANDLING ---
+
+        // Show/Hide the modal for adding/editing tasks
+        window.openModal = (task = null) => {
+            const modal = document.getElementById('task-modal');
+            const title = document.getElementById('modal-title');
+            const taskIdField = document.getElementById('task-id');
+            const textField = document.getElementById('task-text');
+            const dateField = document.getElementById('due-date');
+            const priorityField = document.getElementById('priority');
+            const saveButton = document.getElementById('save-task-button');
+
+            // Clear previous values
+            textField.value = '';
+            dateField.value = '';
+            priorityField.value = 'Medium';
+            taskIdField.value = '';
+
+            if (task) {
+                // Editing existing task
+                title.textContent = 'Edit Task';
+                taskIdField.value = task.id;
+                textField.value = task.text;
+                priorityField.value = task.priority || 'Medium';
+                saveButton.textContent = 'Save Changes';
+                dateField.value = task.dueDate || ''; 
+
+            } else {
+                // Adding new task
+                title.textContent = 'Add New Task';
+                saveButton.textContent = 'Add Task';
+            }
+
+            modal.classList.remove('hidden');
+            setTimeout(() => modal.classList.add('opacity-100'), 10);
+            textField.focus();
+        };
+
+        window.closeModal = () => {
+            const modal = document.getElementById('task-modal');
+            modal.classList.remove('opacity-100');
+            // Reset form fields when closing
+            document.getElementById('task-form').reset();
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        };
+
+        // Function to render the list of tasks
+        const renderTodos = (tasks) => {
+            const listContainer = document.getElementById('todo-list');
+            listContainer.innerHTML = ''; // Clear existing list
+
+            if (tasks.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="text-center p-8 bg-gray-700/50 rounded-xl">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check-circle-2 mx-auto text-indigo-400 mb-3">
+                            <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"></path><path d="m9 12 2 2 4-4"></path>
+                        </svg>
+                        <p class="text-xl text-gray-300 font-semibold">All clear!</p>
+                        <p class="text-gray-400">Time to add a new task to your list. (Data is saved in your browser.)</p>
+                    </div>
+                `;
+                return;
+            }
+
+            tasks.forEach(task => {
+                const priorityClass = {
+                    'Low': 'border-green-500 text-green-300 bg-green-900/30',
+                    'Medium': 'border-yellow-500 text-yellow-300 bg-yellow-900/30',
+                    'High': 'border-red-500 text-red-300 bg-red-900/30'
+                }[task.priority] || 'border-gray-500 text-gray-400 bg-gray-800/50';
+
+                const completionClass = task.completed ? 'opacity-60 line-through text-gray-400' : 'text-gray-200';
+
+                const controlsHtml = `
+                    <button onclick="openModal(${JSON.stringify(task).replace(/"/g, '&quot;')})" 
+                            class="p-2 text-indigo-400 hover:text-indigo-300 transition-colors rounded-lg hover:bg-gray-700" 
+                            aria-label="Edit Task">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil"><path d="M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+                    </button>
+                    <button onclick="deleteTask('${task.id}')" 
+                            class="p-2 text-red-400 hover:text-red-300 transition-colors rounded-lg hover:bg-gray-700" 
+                            aria-label="Delete Task">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash-2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+                    </button>
+                `;
+
+                const taskHtml = `
+                    <li id="task-${task.id}" class="task-item flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-gray-800 rounded-xl shadow-lg transition-all border-l-4 ${task.completed ? 'border-indigo-600' : priorityClass}">
+                        
+                        <!-- Task Content -->
+                        <div class="flex items-start w-full sm:w-auto flex-grow mb-3 sm:mb-0">
+                            <input type="checkbox" 
+                                   id="check-${task.id}" 
+                                   ${task.completed ? 'checked' : ''} 
+                                   onchange="toggleCompleted('${task.id}', ${task.completed})" 
+                                   class="mt-1 mr-3 h-5 w-5 rounded border-gray-600 text-indigo-600 focus:ring-indigo-500 bg-gray-700 transition duration-150 ease-in-out cursor-pointer">
+                            
+                            <div class="flex flex-col">
+                                <span class="font-medium text-lg ${completionClass}">${task.text}</span>
+                                <div class="flex items-center space-x-3 mt-1 text-sm">
+                                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${priorityClass.split(' ').filter(c => c.startsWith('text-')).join(' ')} ${priorityClass.split(' ').filter(c => c.startsWith('bg-')).join(' ')}">
+                                        ${task.priority}
+                                    </span>
+                                    ${task.dueDate ? `
+                                        <span class="flex items-center text-gray-400">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock mr-1"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                            ${formatDueDate(task.dueDate)}
+                                        </span>
+                                    ` : ''}
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="flex space-x-2 ml-auto sm:ml-0">
+                            ${controlsHtml}
+                        </div>
+                    </li>
+                `;
+                listContainer.insertAdjacentHTML('beforeend', taskHtml);
+            });
+            // Re-render lucide icons after injecting HTML
+            lucide.createIcons();
+        };
+
+        // Notification Message box (replaces alert())
+        const showNotification = (message, type = 'info') => {
+            const container = document.getElementById('notification-container');
+            const colorClass = type === 'error' ? 'bg-red-500' : 'bg-indigo-600';
+            const html = `
+                <div class="p-3 mb-2 rounded-lg text-white ${colorClass} shadow-xl max-w-sm">
+                    ${message}
+                </div>
+            `;
+            container.insertAdjacentHTML('beforeend', html);
+            // Auto-hide after 5 seconds
+            const lastChild = container.lastElementChild;
+            setTimeout(() => {
+                lastChild.classList.add('transition-opacity', 'duration-500', 'opacity-0');
+                setTimeout(() => lastChild.remove(), 500);
+            }, 5000);
+        };
+
+
+        // 5. START APP
+        window.onload = loadTasks;
+
+    </script>
+    <style>
+        /* Custom styles for appearance */
+        body {
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            background-color: #1f2937; /* Dark Slate Gray */
+        }
+        /* Style for the modal background and smooth transition */
+        .modal-bg {
+            background-color: rgba(0, 0, 0, 0.7);
+            transition: opacity 0.3s ease-out;
+            opacity: 0;
+        }
+        .modal-container {
+            transition: transform 0.3s ease-out;
+            transform: translateY(-50px);
+        }
+        .opacity-100 .modal-container {
+            transform: translateY(0);
+        }
+        /* Styling for datetime-local input to match dark theme */
+        input[type="datetime-local"] {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-color: #374151; /* Gray-700 */
+            color: #d1d5db; /* Gray-300 */
+            border-radius: 0.5rem;
+            padding: 0.65rem 1rem;
+            border: 1px solid #4b5563; /* Gray-600 */
+            box-shadow: none;
+            transition: all 0.15s ease-in-out;
+        }
+        input[type="datetime-local"]:focus {
+            border-color: #6366f1; /* Indigo-500 */
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.5);
+        }
+    </style>
+</head>
+
+<body class="bg-gray-900 text-gray-100 min-h-screen p-4 sm:p-8">
+
+    <!-- Notification Container -->
+    <div id="notification-container" class="fixed top-4 right-4 z-50 flex flex-col items-end space-y-2">
+        <!-- Notifications will be injected here -->
+    </div>
+
+    <!-- Main Content Area -->
+    <div id="main-app" class="max-w-4xl mx-auto hidden">
+        <header class="text-center mb-10">
+            <!-- CHANGE 2: Main H1 Header -->
+            <h1 class="text-4xl sm:text-5xl font-extrabold text-indigo-400 mb-2 tracking-tight">
+                SoloDo Task Manager
+            </h1>
+            <p class="text-lg text-gray-400">Tasks saved locally in your browser.</p>
+        </header>
+
+        <!-- New Task Button -->
+        <div class="flex justify-center mb-8">
+            <button onclick="openModal()" 
+                    class="flex items-center bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-6 rounded-full shadow-lg transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98] focus:outline-none focus:ring-4 focus:ring-indigo-500 focus:ring-opacity-50">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus mr-2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                Add New Task
+            </button>
+        </div>
+
+        <!-- To-Do List Container -->
+        <main class="space-y-4" id="todo-list">
+            <!-- Tasks will be rendered here by JavaScript -->
+        </main>
+    </div>
+
+    <!-- Loading Message -->
+    <div id="loading-message" class="flex flex-col items-center justify-center min-h-screen text-gray-400">
+        <div class="animate-spin rounded-full h-12 w-12 border-b-4 border-indigo-400 mb-4"></div>
+        <p class="text-xl">Loading tasks from browser storage...</p>
+    </div>
+
+    <!-- Add/Edit Task Modal -->
+    <div id="task-modal" class="fixed inset-0 z-40 hidden flex items-center justify-center modal-bg" onclick="if(event.target.id === 'task-modal') closeModal()">
+        <div class="bg-gray-800 modal-container w-full max-w-lg mx-4 p-6 rounded-2xl shadow-2xl" onclick="event.stopPropagation()">
+            <h2 id="modal-title" class="text-2xl font-bold mb-6 text-indigo-400 border-b border-gray-700 pb-3">Add New Task</h2>
+            <form id="task-form" onsubmit="saveTask(event)">
+                <input type="hidden" id="task-id" value="">
+
+                <div class="mb-4">
+                    <label for="task-text" class="block text-sm font-medium text-gray-300 mb-1">Task Description</label>
+                    <textarea id="task-text" rows="3" required class="w-full p-3 rounded-xl bg-gray-700 border border-gray-600 focus:ring-indigo-500 focus:border-indigo-500 placeholder-gray-400 resize-none"></textarea>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                    <div>
+                        <label for="due-date" class="block text-sm font-medium text-gray-300 mb-1">Due Date & Time</label>
+                        <input type="datetime-local" id="due-date" class="w-full text-sm">
+                    </div>
+                    <div>
+                        <label for="priority" class="block text-sm font-medium text-gray-300 mb-1">Priority</label>
+                        <select id="priority" class="w-full p-3 rounded-xl bg-gray-700 border border-gray-600 focus:ring-indigo-500 focus:border-indigo-500 text-sm">
+                            <option value="Low" class="bg-gray-700">Low</option>
+                            <option value="Medium" class="bg-gray-700">Medium</option>
+                            <option value="High" class="bg-gray-700">High</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-3 pt-4 border-t border-gray-700">
+                    <button type="button" onclick="closeModal()" class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-500 transition-colors">
+                        Cancel
+                    </button>
+                    <button type="submit" id="save-task-button" class="flex items-center justify-center px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition-colors min-w-[120px]">
+                        Add Task
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</body>
+</html>
